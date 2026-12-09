@@ -1,16 +1,24 @@
 # API Gateway
 
-A small Java 17 API gateway with PostgreSQL-backed per-client rate limiting, concurrent request admission, and Docker Compose setup. Includes a demo product backend and an executable integration verifier.
+**A small Java 17 API gateway that enforces one shared per-client quota across any number of gateway instances, using PostgreSQL row locks instead of Redis.**
 
-## What it demonstrates
+![Java 17](https://img.shields.io/badge/Java-17-orange) ![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-blue) ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-- One public product endpoint backed by a separate Java HTTP service.
-- API-key identification without storing plaintext keys in PostgreSQL.
-- One shared five-admission minute quota per client, including across gateway instances.
-- PostgreSQL row locks and transactions that prevent concurrent quota overspending.
-- Request validation, quota headers, and understandable dependency-failure responses.
+The gateway authenticates an API key, atomically admits the request against a five-per-minute quota, and only then forwards it to a demo product backend. Two gateways share one quota: 40 concurrent requests from one client produce exactly 5 admissions and 35 `429`s.
 
-This is a learning project, not a general-purpose production reverse proxy. The running services use only Java and PostgreSQL; Docker Compose connects them. Maven and the PostgreSQL JDBC driver are build/runtime dependencies, not additional services.
+## Highlights
+
+- **No overspending under concurrency.** Each admission is one transaction: `SELECT ... FOR UPDATE` on the client row, database time, bucket roll-over, increment, commit. The backend is called only after the commit.
+- **Fails closed.** If PostgreSQL is down or a lock times out, the gateway returns `503`; it never bypasses the quota.
+- **No plaintext keys.** Only SHA-256 key hashes are stored, protected by format and range check constraints.
+- **Zero framework.** Plain `com.sun.net.httpserver`, JDBC and a bounded worker pool; the whole gateway is 8 Java files.
+- **Self-checking.** `demo.Verify` is an executable integration check for validation, proxying, quota headers, concurrency, client isolation, constraints and lock timeouts.
+
+This is a learning project, not a general-purpose production reverse proxy. The running services use only Java and PostgreSQL; Docker Compose connects them.
+
+### Verification status
+
+On 2026-12-09 the code on `main` was built with Maven (Java 21 runtime) and run against PostgreSQL 17; `demo.Verify` printed its final `PASS` line. That run started the jars directly rather than through `docker compose`, so the Compose file itself was not re-run then. There is no CI workflow yet.
 
 ## Architecture
 
